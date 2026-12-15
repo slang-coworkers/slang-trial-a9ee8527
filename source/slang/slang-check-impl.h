@@ -4062,6 +4062,11 @@ struct SemanticsStmtVisitor : public SemanticsVisitor, StmtVisitor<SemanticsStmt
 private:
     void validateCaseStmts(SwitchStmt* stmt, DiagnosticSink* sink);
 
+    /// Return whether the `case` or `default` label being checked appears directly
+    /// in the body of `switchStmt`, rather than nested in a block or another
+    /// statement inside that body.
+    bool isDirectlyInSwitchBody(SwitchStmt* switchStmt);
+
     void generateUniqueIDForStmt(BreakableStmt* stmt);
 };
 

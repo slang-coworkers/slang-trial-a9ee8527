@@ -3375,10 +3375,24 @@ err(
 )
 
 err(
+    "case-not-directly-in-switch",
+    30606,
+    "'case' must appear directly in the body of a 'switch' statement",
+    span { loc = "stmt:Stmt", message = "'case' cannot be nested in a block or another statement inside a 'switch'" }
+)
+
+err(
     "switch-condition-not-integer",
     30607,
     "switch condition must be an integer or enum type",
     span { loc = "expr:Expr", message = "'switch' condition must be of an integer or enum type, but is of type '~type:Type'" }
+)
+
+err(
+    "default-not-directly-in-switch",
+    30608,
+    "'default' must appear directly in the body of a 'switch' statement",
+    span { loc = "stmt:Stmt", message = "'default' cannot be nested in a block or another statement inside a 'switch'" }
 )
 
 -- 310xx: link time specialization
