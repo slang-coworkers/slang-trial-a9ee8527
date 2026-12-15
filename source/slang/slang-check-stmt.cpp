@@ -115,7 +115,12 @@ void SemanticsStmtVisitor::visitBlockStmt(BlockStmt* stmt)
             }
         }
     }
-    checkStmt(stmt->body);
+
+    // A block is recorded as an outer statement, like the compound statements,
+    // so that `isDirectlyInSwitchBody` can tell a `case` label nested in a
+    // `{ ... }` block from one directly in the `switch` body.
+    WithOuterStmt subContext(this, stmt);
+    subContext.checkStmt(stmt->body);
 }
 
 void SemanticsStmtVisitor::visitSeqStmt(SeqStmt* stmt)
@@ -398,6 +403,37 @@ void SemanticsStmtVisitor::validateCaseStmts(SwitchStmt* stmt, DiagnosticSink* s
     }
 }
 
+bool SemanticsStmtVisitor::isDirectlyInSwitchBody(SwitchStmt* switchStmt)
+{
+    // Consider this example:
+    //
+    //     switch (x)
+    //     {
+    //     case 0:
+    //         {
+    //     case 0:
+    //             output[0] = 1;
+    //         }
+    //         break;
+    //     }
+    //
+    // Both labels have the same innermost enclosing `switch`, but only the first
+    // one is directly in its body. `validateCaseStmts` looks only at the direct
+    // children of the body, so it misses the nested duplicate. IR lowering in
+    // `lowerSwitchCases` flattens nested blocks, so it emits two `case 0` labels.
+    // A label under an `if` or a loop is lowered as an ordinary statement, which
+    // is an internal error.
+    //
+    // Each statement that can hold a label pushes itself as an outer statement
+    // while it checks the statements nested in it: a block, an `if`, a loop, a
+    // labelled statement and so on. A `SeqStmt` does not, because it only groups
+    // sibling statements. A label is therefore directly in the body exactly when
+    // the innermost outer statement is the body block of its `switch`.
+    //
+    auto innermostOuterStmt = getOuterStmts();
+    return innermostOuterStmt && innermostOuterStmt->stmt == switchStmt->body;
+}
+
 void SemanticsStmtVisitor::visitSwitchStmt(SwitchStmt* stmt)
 {
     generateUniqueIDForStmt(stmt);
@@ -442,6 +478,14 @@ void SemanticsStmtVisitor::visitCaseStmt(CaseStmt* stmt)
 
     stmt->expr = expr;
     stmt->exprVal = exprVal;
+
+    // The expression is checked first so that a misplaced label still reports
+    // errors in its value, and keeps a typed expression for the language server.
+    if (!isDirectlyInSwitchBody(switchStmt))
+    {
+        getSink()->diagnose(Diagnostics::CaseNotDirectlyInSwitch{.stmt = stmt});
+        return;
+    }
 
     if (switchStmt)
     {
@@ -533,6 +577,10 @@ void SemanticsStmtVisitor::visitDefaultStmt(DefaultStmt* stmt)
     if (!switchStmt)
     {
         getSink()->diagnose(Diagnostics::DefaultOutsideSwitch{.stmt = stmt});
+    }
+    else if (!isDirectlyInSwitchBody(switchStmt))
+    {
+        getSink()->diagnose(Diagnostics::DefaultNotDirectlyInSwitch{.stmt = stmt});
     }
     else
     {
